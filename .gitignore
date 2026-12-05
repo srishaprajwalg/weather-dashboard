@@ -1,0 +1,3 @@
+# Keep your private API key safe and out of Git
+.env
+
