@@ -3,10 +3,8 @@
  * controllers/WeatherController.php
  * ---------------------------------------------------------
  * CONTROLLER (Brain / Middleman):
- * 1. Reads what the user asked for (the city name).
- * 2. Asks WeatherModel to get the weather.
- * 3. Sends the answer either as JSON (for JavaScript)
- *    or shows the HTML page (views/dashboard.php).
+ * Handles city searches, map coordinate clicks (?lat=&lon=),
+ * JSON API responses (?action=fetch), and HTML rendering.
  */
 
 require_once __DIR__ . '/../models/WeatherModel.php';
@@ -21,32 +19,34 @@ class WeatherController
     }
 
     /**
-     * Decide whether to return JSON data or show the HTML page.
+     * Route the incoming request to JSON or HTML view.
      */
     public function handleRequest(): void
     {
         $action = $_GET['action'] ?? 'page';
         $city   = $_GET['city'] ?? DEFAULT_CITY;
 
-        $weather = $this->model->getWeatherByCity($city);
+        if (isset($_GET['lat'], $_GET['lon']) && is_numeric($_GET['lat']) && is_numeric($_GET['lon'])) {
+            $weather = $this->model->getWeatherByCoords((float) $_GET['lat'], (float) $_GET['lon']);
+        } else {
+            $weather = $this->model->getWeatherByCity($city);
+        }
 
-        // If JavaScript asked for data (?action=fetch), reply with JSON
         if ($action === 'fetch') {
             header('Content-Type: application/json');
             echo json_encode($weather);
             return;
         }
 
-        // Otherwise, show the HTML dashboard page
-        $this->renderView($weather, $city);
+        $mapCities = $this->model->getMapCities();
+        $this->renderView($weather, $city, $mapCities);
     }
 
     /**
-     * Load the HTML view file and pass variables to it.
+     * Load the Google-style dashboard view.
      */
-    private function renderView(array $weather, string $searchedCity): void
+    private function renderView(array $weather, string $searchedCity, array $mapCities): void
     {
         require __DIR__ . '/../views/dashboard.php';
     }
 }
-
