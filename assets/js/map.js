@@ -100,5 +100,11 @@ const WeatherMap = (() => {
         }
     }
 
-    return { init, focusLocation, setUnit };
+    function updatePins(newCities) {
+        if (Array.isArray(newCities)) {
+            renderPresetPins(newCities);
+        }
+    }
+
+    return { init, focusLocation, setUnit, updatePins };
 })();

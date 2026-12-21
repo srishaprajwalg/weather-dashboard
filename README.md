@@ -5,12 +5,12 @@ A modern, Google Weather-inspired dashboard built using **only HTML, CSS, JavaSc
 ---
 
 ## ✨ Features Included
-- **Google-Style Glassmorphic Dashboard**: Dynamic sky themes that adapt to the weather (`Clear`, `Clouds`, `Rain`, `Thunderstorm`, `Snow`).
-- **Animated Weather Background (`<canvas>`)**: Sunbeams & floating motes, drifting clouds, slanted rain, lightning flashes, and falling snow — plus a **Sky Effect** switcher in the toolbar so you can preview any animation live!
+- **Google-Style Glassmorphic Dashboard**: Dynamic Day & Night sky themes (`Clear`, `Clouds`, `Rain`, `Thunderstorm`, `Snow`, `Night`) with real city local time.
+- **Animated Weather Background (`<canvas>`)**: Sunbeams & light motes, drifting clouds, slanted rain, lightning flashes, falling snow, and starry night + glowing moon — plus a **Sky** switcher to preview any animation live!
 - **Interactive Weather Map**: Powered by Leaflet & OpenStreetMap with clickable city temperature pins and click-anywhere-on-map coordinate weather.
-- **24-Hour Interactive Chart & Timeline**: Pure HTML5 Canvas curve chart with hover tooltips, `Temperature / Rain % / Wind` tabs, timeline scrubber slider, and clickable hourly cards.
+- **24-Hour Interactive Chart, Timeline & City Comparison**: Pure HTML5 Canvas curve chart with hover tooltips, `Temp / Rain % / Wind` tabs, timeline scrubber slider, clickable hourly cards, and **side-by-side City-vs-City comparison**.
 - **7-Day Prediction**: Google-style forecast list with min/max color-gradient temperature range bars and rain probability.
-- **Extra Insights**: Sunrise/Sunset SVG sun-path arc, Air Quality (AQI), UV Index, Pressure, °C/°F instant toggle, and rule-based smart advice.
+- **SVG Gauges, Alerts, Favorites, Sound & Add City**: Animated SVG Wind Compass & Humidity/AQI semi-circular gauges, Sunrise/Sunset arc, smart weather alert banners, search autocomplete, `localStorage` pinned favorites, Web Audio ambient sound toggle, and a **+ Add City** modal saved to `data/custom_cities.json` via PHP.
 
 ---
 

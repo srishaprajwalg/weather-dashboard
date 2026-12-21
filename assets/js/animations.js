@@ -4,9 +4,10 @@
  * Full-screen HTML5 Canvas Weather Background Animations:
  * - Clear: Glowing sun + rotating sunbeams + floating light motes
  * - Clouds: Soft drifting multi-layer clouds
- * - Rain: Slanted falling raindrops + splash ripples
+ * - Rain: Slanted falling raindrops
  * - Thunderstorm: Heavy rain + periodic lightning flashes
  * - Snow: Gently swaying snowflakes
+ * - Night: Twinkling starfield + glowing moon
  */
 
 const WeatherBackground = (() => {
@@ -31,7 +32,17 @@ const WeatherBackground = (() => {
         particles = [];
         clouds = [];
 
-        if (currentType === 'Rain' || currentType === 'Thunderstorm') {
+        if (currentType === 'Night') {
+            for (let i = 0; i < 110; i++) {
+                particles.push({
+                    x: Math.random() * width,
+                    y: Math.random() * (height * 0.8),
+                    r: 0.8 + Math.random() * 2.1,
+                    phase: Math.random() * Math.PI * 2,
+                    speed: 0.02 + Math.random() * 0.04
+                });
+            }
+        } else if (currentType === 'Rain' || currentType === 'Thunderstorm') {
             const count = currentType === 'Thunderstorm' ? 170 : 110;
             for (let i = 0; i < count; i++) {
                 particles.push({
@@ -100,7 +111,6 @@ const WeatherBackground = (() => {
         const sunX = width * 0.85;
         const sunY = height * 0.16;
 
-        // Rotating soft rays
         ctx.save();
         ctx.translate(sunX, sunY);
         ctx.rotate(frameCount * 0.0025);
@@ -117,7 +127,6 @@ const WeatherBackground = (() => {
         }
         ctx.restore();
 
-        // Warm sun glow
         const grad = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 120);
         grad.addColorStop(0, 'rgba(255, 245, 160, 0.9)');
         grad.addColorStop(0.4, 'rgba(255, 215, 90, 0.45)');
@@ -128,11 +137,39 @@ const WeatherBackground = (() => {
         ctx.fill();
     }
 
+    function drawMoonAndStars() {
+        particles.forEach((s) => {
+            s.phase += s.speed;
+            const alpha = 0.25 + 0.7 * Math.abs(Math.sin(s.phase));
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        const moonX = width * 0.84;
+        const moonY = height * 0.16;
+        const glow = ctx.createRadialGradient(moonX, moonY, 12, moonX, moonY, 90);
+        glow.addColorStop(0, 'rgba(226, 236, 255, 0.45)');
+        glow.addColorStop(1, 'rgba(226, 236, 255, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 90, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#f1f5ff';
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 28, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
     function animate() {
         frameCount++;
         ctx.clearRect(0, 0, width, height);
 
-        if (currentType === 'Clear') {
+        if (currentType === 'Night') {
+            drawMoonAndStars();
+        } else if (currentType === 'Clear') {
             drawSun();
             particles.forEach((p) => {
                 p.x += p.vx;
@@ -173,9 +210,7 @@ const WeatherBackground = (() => {
             });
 
             if (currentType === 'Thunderstorm') {
-                if (Math.random() < 0.008) {
-                    lightningAlpha = 0.55;
-                }
+                if (Math.random() < 0.008) lightningAlpha = 0.55;
                 if (lightningAlpha > 0.01) {
                     ctx.fillStyle = `rgba(255, 255, 255, ${lightningAlpha})`;
                     ctx.fillRect(0, 0, width, height);
@@ -203,10 +238,11 @@ const WeatherBackground = (() => {
         requestAnimationFrame(animate);
     }
 
-    function setWeatherType(condition) {
+    function setWeatherType(condition, isNight = false) {
         const text = (condition || '').toLowerCase();
         let next = 'Clouds';
-        if (text.includes('thunder') || text.includes('storm')) next = 'Thunderstorm';
+        if (text === 'night' || isNight) next = 'Night';
+        else if (text.includes('thunder') || text.includes('storm')) next = 'Thunderstorm';
         else if (text.includes('rain') || text.includes('drizzle')) next = 'Rain';
         else if (text.includes('snow')) next = 'Snow';
         else if (text.includes('clear') || text.includes('sun')) next = 'Clear';

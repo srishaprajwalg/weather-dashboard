@@ -4,31 +4,116 @@
  * ---------------------------------------------------------
  * MODEL (Data Layer - 100% Pure PHP, No External API Needed):
  * Generates realistic current weather, 24-hour timeline,
- * 7-day prediction, map coordinates, and comfort advice
- * using local city data and mathematical weather curves.
+ * 7-day prediction, alerts, local timezone clock, wind compass,
+ * and supports saving custom cities to data/custom_cities.json.
  */
 
 class WeatherModel
 {
     private array $cities;
+    private string $customFile;
     private string $units;
 
     public function __construct()
     {
-        $this->cities = require __DIR__ . '/../data/cities.php';
-        $this->units  = defined('WEATHER_UNITS') ? WEATHER_UNITS : 'metric';
+        $this->customFile = __DIR__ . '/../data/custom_cities.json';
+        $this->units      = defined('WEATHER_UNITS') ? WEATHER_UNITS : 'metric';
+        $this->loadAllCities();
+    }
+
+    private function loadAllCities(): void
+    {
+        $base = require __DIR__ . '/../data/cities.php';
+
+        if (file_exists($this->customFile)) {
+            $json = @file_get_contents($this->customFile);
+            $custom = json_decode((string) $json, true);
+            if (is_array($custom)) {
+                $base = array_merge($base, $custom);
+            }
+        }
+
+        $this->cities = $base;
     }
 
     /**
-     * Return all preset cities so the map can display interactive pins.
+     * Save a new city submitted from the "Add City" modal into custom_cities.json.
+     */
+    public function saveCustomCity(array $input): array
+    {
+        $cityName = trim((string) ($input['city'] ?? ''));
+        if ($cityName === '') {
+            return ['success' => false, 'error' => 'City name is required.'];
+        }
+
+        $country = strtoupper(substr(trim((string) ($input['country'] ?? 'IN')), 0, 4)) ?: 'IN';
+        $temp    = (int) ($input['temp'] ?? 25);
+        $hum     = max(10, min(100, (int) ($input['humidity'] ?? 60)));
+        $wind    = max(1, min(120, (int) ($input['wind'] ?? 12)));
+        $cond    = trim((string) ($input['condition'] ?? 'Clear'));
+        $allowed = ['Clear', 'Clouds', 'Rain', 'Thunderstorm', 'Snow'];
+        if (!in_array($cond, $allowed, true)) {
+            $cond = 'Clear';
+        }
+
+        $lat = is_numeric($input['lat'] ?? null) ? (float) $input['lat'] : 20.0;
+        $lon = is_numeric($input['lon'] ?? null) ? (float) $input['lon'] : 78.0;
+
+        $desc = trim((string) ($input['description'] ?? ''));
+        if ($desc === '') {
+            $desc = match ($cond) {
+                'Rain'         => 'Light rain showers',
+                'Thunderstorm' => 'Thunderstorm activity',
+                'Snow'         => 'Snowfall',
+                'Clouds'       => 'Partly cloudy',
+                default        => 'Clear & sunny',
+            };
+        }
+
+        $entry = [
+            'city'        => ucwords($cityName),
+            'country'     => $country,
+            'lat'         => round($lat, 4),
+            'lon'         => round($lon, 4),
+            'timezone'    => 'UTC',
+            'temp'        => $temp,
+            'humidity'    => $hum,
+            'wind'        => $wind,
+            'wind_deg'    => rand(0, 359),
+            'condition'   => $cond,
+            'description' => $desc,
+            'aqi'         => (int) ($input['aqi'] ?? 45),
+            'uv'          => (int) ($input['uv'] ?? 5),
+            'sunrise'     => '06:20',
+            'sunset'      => '18:10',
+            'pressure'    => 1013,
+        ];
+
+        $existing = [];
+        if (file_exists($this->customFile)) {
+            $decoded = json_decode((string) @file_get_contents($this->customFile), true);
+            if (is_array($decoded)) {
+                $existing = $decoded;
+            }
+        }
+
+        $key = strtolower($cityName);
+        $existing[$key] = $entry;
+        @file_put_contents($this->customFile, json_encode($existing, JSON_PRETTY_PRINT));
+
+        $this->loadAllCities();
+        return $this->getWeatherByCity($cityName);
+    }
+
+    /**
+     * Return all preset & custom cities for map pins and autocomplete.
      */
     public function getMapCities(): array
     {
         $pins = [];
         $seen = [];
 
-        foreach ($this->cities as $key => $info) {
-            // Avoid duplicate Bangalore/Bengaluru pin at exact same coords
+        foreach ($this->cities as $info) {
             $coordKey = $info['lat'] . ',' . $info['lon'];
             if (isset($seen[$coordKey])) {
                 continue;
@@ -48,18 +133,11 @@ class WeatherModel
         return $pins;
     }
 
-    /**
-     * Get full weather dashboard payload for a city name.
-     */
     public function getWeatherByCity(string $city): array
     {
         $city = trim($city);
-
         if ($city === '') {
-            return [
-                'success' => false,
-                'error'   => 'Please enter a city name!'
-            ];
+            return ['success' => false, 'error' => 'Please enter a city name!'];
         }
 
         $key = strtolower($city);
@@ -68,20 +146,14 @@ class WeatherModel
         return $this->buildDashboardPayload($base);
     }
 
-    /**
-     * Get weather when a user clicks anywhere on the interactive map.
-     */
     public function getWeatherByCoords(float $lat, float $lon, string $label = ''): array
     {
-        // Check if clicked near one of our known cities
         foreach ($this->cities as $info) {
-            $dist = hypot($info['lat'] - $lat, $info['lon'] - $lon);
-            if ($dist < 0.7) {
+            if (hypot($info['lat'] - $lat, $info['lon'] - $lon) < 0.7) {
                 return $this->buildDashboardPayload($info);
             }
         }
 
-        // Otherwise compute realistic climate weather based on latitude
         $absLat = abs($lat);
         $baseTempC = (int) round(31 - ($absLat * 0.48));
         $seed = abs((int) round(($lat * 100) + ($lon * 100)));
@@ -109,9 +181,11 @@ class WeatherModel
             'country'     => 'MAP',
             'lat'         => round($lat, 4),
             'lon'         => round($lon, 4),
+            'timezone'    => 'UTC',
             'temp'        => $baseTempC,
             'humidity'    => 45 + ($seed % 40),
             'wind'        => 8 + ($seed % 18),
+            'wind_deg'    => ($seed * 17) % 360,
             'condition'   => $condition,
             'description' => $desc,
             'aqi'         => 22 + ($seed % 65),
@@ -124,9 +198,6 @@ class WeatherModel
         return $this->buildDashboardPayload($base);
     }
 
-    /**
-     * Deterministic weather generator for any custom city name typed by the user.
-     */
     private function generateCustomCityData(string $city): array
     {
         $hash = crc32(strtolower($city));
@@ -149,9 +220,11 @@ class WeatherModel
             'country'     => 'LOCAL',
             'lat'         => $lat,
             'lon'         => $lon,
+            'timezone'    => 'UTC',
             'temp'        => $temp,
             'humidity'    => 42 + ($hash % 45),
             'wind'        => 7 + ($hash % 19),
+            'wind_deg'    => $hash % 360,
             'condition'   => $pick[0],
             'description' => $pick[1],
             'aqi'         => 25 + ($hash % 75),
@@ -162,16 +235,16 @@ class WeatherModel
         ];
     }
 
-    /**
-     * Build the complete structured array with current, hourly timeline,
-     * 7-day prediction, and smart advice.
-     */
     private function buildDashboardPayload(array $base): array
     {
         $tempC     = (int) $base['temp'];
         $feelsLike = $tempC + ($base['humidity'] > 70 ? 2 : ($base['wind'] > 20 ? -2 : 0));
-        $hourly    = $this->buildHourlyTimeline($tempC, $base['condition'], $base['humidity'], $base['wind']);
-        $daily     = $this->buildSevenDayPrediction($tempC, $base['condition'], $base['city']);
+        $windDeg   = (int) ($base['wind_deg'] ?? 210);
+        $timeInfo  = $this->computeLocalTime($base['timezone'] ?? 'UTC', (float) $base['lon'], $base['sunrise'], $base['sunset']);
+
+        $hourly = $this->buildHourlyTimeline($tempC, $base['condition'], $base['humidity'], $base['wind'], $timeInfo['hour24']);
+        $daily  = $this->buildSevenDayPrediction($tempC, $base['condition'], $base['city']);
+        $alerts = $this->buildAlerts($tempC, $base['condition'], (int) $base['aqi'], (int) $base['uv'], (int) $base['wind']);
 
         return [
             'success'      => true,
@@ -180,10 +253,14 @@ class WeatherModel
             'country'      => $base['country'],
             'lat'          => $base['lat'],
             'lon'          => $base['lon'],
+            'local_time'   => $timeInfo['formatted'],
+            'is_night'     => $timeInfo['is_night'],
             'temp_c'       => $tempC,
             'feels_like_c' => $feelsLike,
             'humidity'     => $base['humidity'],
             'wind_kmh'     => $base['wind'],
+            'wind_deg'     => $windDeg,
+            'wind_dir'     => $this->degToCompass($windDeg),
             'pressure'     => $base['pressure'],
             'aqi'          => $base['aqi'],
             'aqi_label'    => $this->getAqiLabel((int) $base['aqi']),
@@ -193,6 +270,7 @@ class WeatherModel
             'sunset'       => $base['sunset'],
             'condition'    => $base['condition'],
             'description'  => $base['description'],
+            'alerts'       => $alerts,
             'advice'       => $this->getComfortAdvice($tempC, $base['condition'], (int) $base['uv'], (int) $base['aqi']),
             'hourly'       => $hourly,
             'daily'        => $daily,
@@ -200,14 +278,67 @@ class WeatherModel
         ];
     }
 
-    /**
-     * Create a 24-hour timeline using a smooth diurnal temperature sine wave.
-     */
-    private function buildHourlyTimeline(int $baseTempC, string $condition, int $humidity, int $wind): array
+    private function computeLocalTime(string $tzName, float $lon, string $sunrise, string $sunset): array
     {
-        $currentHour = (int) date('G');
-        $timeline = [];
+        try {
+            if ($tzName !== 'UTC') {
+                $dt = new DateTimeImmutable('now', new DateTimeZone($tzName));
+            } else {
+                // Approximate solar offset from longitude when timezone is generic
+                $offsetHours = (int) round($lon / 15);
+                $sign = $offsetHours >= 0 ? '+' : '-';
+                $dt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+                $dt = $dt->modify($sign . abs($offsetHours) . ' hours');
+            }
+        } catch (Throwable) {
+            $dt = new DateTimeImmutable('now');
+        }
 
+        $hm = $dt->format('H:i');
+        $isNight = ($hm < $sunrise || $hm >= $sunset);
+
+        return [
+            'formatted' => $dt->format('D, h:i A'),
+            'hour24'    => (int) $dt->format('G'),
+            'is_night'  => $isNight,
+        ];
+    }
+
+    private function degToCompass(int $deg): string
+    {
+        $dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+        return $dirs[(int) round(($deg % 360) / 45) % 8];
+    }
+
+    private function buildAlerts(int $tempC, string $condition, int $aqi, int $uv, int $wind): array
+    {
+        $alerts = [];
+
+        if ($condition === 'Thunderstorm') {
+            $alerts[] = ['level' => 'danger', 'icon' => '⛈️', 'title' => 'Thunderstorm Warning', 'text' => 'Heavy rain & lightning expected. Stay indoors.'];
+        } elseif ($condition === 'Snow' || $tempC <= 0) {
+            $alerts[] = ['level' => 'info', 'icon' => '❄️', 'title' => 'Cold & Snow Advisory', 'text' => 'Sub-zero or snowy conditions — dress warmly and watch for slippery roads.'];
+        }
+
+        if ($tempC >= 33) {
+            $alerts[] = ['level' => 'warning', 'icon' => '🌡️', 'title' => 'Heat Advisory', 'text' => 'High daytime temperatures. Drink plenty of water.'];
+        }
+        if ($aqi > 100) {
+            $alerts[] = ['level' => 'warning', 'icon' => '😷', 'title' => 'Air Quality Alert', 'text' => "AQI is {$aqi} (Elevated). Sensitive groups should limit outdoor exertion."];
+        }
+        if ($uv >= 8) {
+            $alerts[] = ['level' => 'warning', 'icon' => '☀️', 'title' => 'Very High UV Alert', 'text' => 'Use SPF 30+ sunscreen and sunglasses between 10 AM and 4 PM.'];
+        }
+        if ($wind >= 25) {
+            $alerts[] = ['level' => 'info', 'icon' => '💨', 'title' => 'Strong Wind Notice', 'text' => "Gusty winds around {$wind} km/h."];
+        }
+
+        return $alerts;
+    }
+
+    private function buildHourlyTimeline(int $baseTempC, string $condition, int $humidity, int $wind, int $startHour): array
+    {
+        $timeline = [];
         $baseRainChance = match ($condition) {
             'Thunderstorm' => 82,
             'Rain'         => 68,
@@ -217,8 +348,7 @@ class WeatherModel
         };
 
         for ($i = 0; $i < 24; $i++) {
-            $hour = ($currentHour + $i) % 24;
-            // Warmest around 14:00 (2 PM), coolest around 04:00 (4 AM)
+            $hour = ($startHour + $i) % 24;
             $wave = sin((($hour - 8) / 24) * 2 * M_PI);
             $tempC = (int) round($baseTempC + ($wave * 4.5));
 
@@ -246,9 +376,6 @@ class WeatherModel
         return $timeline;
     }
 
-    /**
-     * Create a 7-day weather prediction using deterministic daily trends.
-     */
     private function buildSevenDayPrediction(int $baseTempC, string $condition, string $city): array
     {
         $seed = crc32($city);
@@ -265,7 +392,7 @@ class WeatherModel
             } elseif ($condition === 'Snow') {
                 $dayCond = ($d % 2 === 0) ? 'Snow' : 'Clouds';
             } else {
-                $idx = ($seed + $d * 3) % 5; // Clear, Clouds, Rain, Clouds, Clear
+                $idx = ($seed + $d * 3) % 5;
                 $dayCond = $cycle[$idx];
             }
 

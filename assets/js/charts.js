@@ -1,8 +1,8 @@
 /**
  * assets/js/charts.js
  * ---------------------------------------------------------
- * Pure HTML5 Canvas 24-Hour Area Curve Chart (No Chart.js needed!)
- * Supports Temperature, Rain %, and Wind Speed with hover tooltips.
+ * Pure HTML5 Canvas 24-Hour Area Curve Chart with optional
+ * second city comparison overlay & hover tooltips.
  */
 
 const WeatherChart = (() => {
@@ -11,10 +11,13 @@ const WeatherChart = (() => {
     const ctx = canvas.getContext('2d');
 
     let hourlyData = [];
+    let compareHourly = null;
+    let compareCityName = '';
     let activeMetric = 'temp';
     let unit = 'C';
     let selectedIndex = 0;
     let points = [];
+    let comparePoints = [];
 
     function toDisplayTemp(c) {
         return unit === 'F' ? Math.round((c * 9) / 5 + 32) : c;
@@ -42,6 +45,20 @@ const WeatherChart = (() => {
         return { stroke: '#ffd166', fillTop: 'rgba(255, 209, 102, 0.48)', fillBottom: 'rgba(255, 209, 102, 0.02)' };
     }
 
+    function drawSmoothCurve(pts) {
+        ctx.beginPath();
+        pts.forEach((pt, i) => {
+            if (i === 0) {
+                ctx.moveTo(pt.x, pt.y);
+            } else {
+                const prev = pts[i - 1];
+                const midX = (prev.x + pt.x) / 2;
+                ctx.quadraticCurveTo(prev.x, prev.y, midX, (prev.y + pt.y) / 2);
+                if (i === pts.length - 1) ctx.lineTo(pt.x, pt.y);
+            }
+        });
+    }
+
     function draw() {
         if (!hourlyData.length) return;
 
@@ -60,9 +77,13 @@ const WeatherChart = (() => {
 
         ctx.clearRect(0, 0, w, h);
 
-        const values = hourlyData.map(getMetricValue);
-        let minVal = Math.min(...values);
-        let maxVal = Math.max(...values);
+        let allValues = hourlyData.map(getMetricValue);
+        if (compareHourly && compareHourly.length) {
+            allValues = allValues.concat(compareHourly.map(getMetricValue));
+        }
+
+        let minVal = Math.min(...allValues);
+        let maxVal = Math.max(...allValues);
         if (minVal === maxVal) {
             minVal -= 2;
             maxVal += 2;
@@ -82,7 +103,17 @@ const WeatherChart = (() => {
             return { x, y, item, value: getMetricValue(item) };
         });
 
-        // Horizontal subtle grid lines
+        comparePoints = [];
+        if (compareHourly && compareHourly.length) {
+            comparePoints = compareHourly.map((item, idx) => {
+                const x = padLeft + (idx / (compareHourly.length - 1)) * plotW;
+                const ratio = (getMetricValue(item) - minVal) / (maxVal - minVal);
+                const y = padTop + plotH - ratio * plotH;
+                return { x, y, item, value: getMetricValue(item) };
+            });
+        }
+
+        // Grid lines
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
         ctx.lineWidth = 1;
         for (let g = 0; g <= 3; g++) {
@@ -93,23 +124,10 @@ const WeatherChart = (() => {
             ctx.stroke();
         }
 
-        // Smooth curve path
+        // Primary curve + fill
         const colors = getColors();
-        ctx.beginPath();
-        points.forEach((pt, i) => {
-            if (i === 0) {
-                ctx.moveTo(pt.x, pt.y);
-            } else {
-                const prev = points[i - 1];
-                const midX = (prev.x + pt.x) / 2;
-                ctx.quadraticCurveTo(prev.x, prev.y, midX, (prev.y + pt.y) / 2);
-                if (i === points.length - 1) {
-                    ctx.lineTo(pt.x, pt.y);
-                }
-            }
-        });
+        drawSmoothCurve(points);
 
-        // Fill gradient under curve
         const fillGrad = ctx.createLinearGradient(0, padTop, 0, h - padBottom);
         fillGrad.addColorStop(0, colors.fillTop);
         fillGrad.addColorStop(1, colors.fillBottom);
@@ -122,12 +140,22 @@ const WeatherChart = (() => {
         ctx.fill();
         ctx.restore();
 
-        // Stroke curve
         ctx.strokeStyle = colors.stroke;
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        // Draw point labels every 3 hours + selected point
+        // Comparison city dashed curve
+        if (comparePoints.length) {
+            ctx.save();
+            drawSmoothCurve(comparePoints);
+            ctx.strokeStyle = '#ff8a65';
+            ctx.lineWidth = 2.6;
+            ctx.setLineDash([6, 4]);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // Labels & selected highlight
         ctx.font = '11px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
 
@@ -135,17 +163,14 @@ const WeatherChart = (() => {
             const isSelected = idx === selectedIndex;
 
             if (idx % 3 === 0 || isSelected) {
-                // Time label on X axis
                 ctx.fillStyle = isSelected ? '#ffd166' : 'rgba(255, 255, 255, 0.78)';
                 ctx.fillText(pt.item.label, pt.x, h - 10);
 
-                // Value label above point
                 ctx.fillStyle = '#ffffff';
                 ctx.fillText(`${pt.value}${getMetricSuffix()}`, pt.x, pt.y - 10);
             }
 
             if (isSelected) {
-                // Vertical highlight line
                 ctx.save();
                 ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
                 ctx.setLineDash([4, 4]);
@@ -155,7 +180,6 @@ const WeatherChart = (() => {
                 ctx.stroke();
                 ctx.restore();
 
-                // Highlight dot
                 ctx.fillStyle = '#ffd166';
                 ctx.strokeStyle = '#ffffff';
                 ctx.lineWidth = 2.5;
@@ -172,20 +196,26 @@ const WeatherChart = (() => {
         const rect = canvas.getBoundingClientRect();
         const mouseX = e.clientX - rect.left;
 
-        let nearest = points[0];
+        let nearestIdx = 0;
         let minDist = Infinity;
-        points.forEach((pt) => {
+        points.forEach((pt, i) => {
             const dist = Math.abs(pt.x - mouseX);
             if (dist < minDist) {
                 minDist = dist;
-                nearest = pt;
+                nearestIdx = i;
             }
         });
+
+        const nearest = points[nearestIdx];
+        let html = `<strong>${nearest.item.label}</strong> • ${nearest.value}${getMetricSuffix()}<br>${nearest.item.condition} • Rain ${nearest.item.rain_chance}%`;
+        if (comparePoints[nearestIdx]) {
+            html += `<br><span style="color:#ff8a65;">${compareCityName}: ${comparePoints[nearestIdx].value}${getMetricSuffix()}</span>`;
+        }
 
         tooltip.style.display = 'block';
         tooltip.style.left = nearest.x + 'px';
         tooltip.style.top = nearest.y + 'px';
-        tooltip.innerHTML = `<strong>${nearest.item.label}</strong> • ${nearest.value}${getMetricSuffix()}<br>${nearest.item.condition} • Rain ${nearest.item.rain_chance}%`;
+        tooltip.innerHTML = html;
     });
 
     canvas.addEventListener('mouseleave', () => {
@@ -200,6 +230,11 @@ const WeatherChart = (() => {
             unit = currentUnit || 'C';
             if (metric) activeMetric = metric;
             if (typeof hourIdx === 'number') selectedIndex = hourIdx;
+            draw();
+        },
+        setCompare(data, cityName) {
+            compareHourly = data || null;
+            compareCityName = cityName || '';
             draw();
         },
         setMetric(metric) {
