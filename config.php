@@ -56,7 +56,7 @@ define('WEATHER_API_KEY', $env['WEATHER_API_KEY'] ?? 'YOUR_API_KEY_HERE');
 define('WEATHER_API_URL', 'https://api.openweathermap.org/data/2.5/weather');
 
 // 3. Default city shown when the page first loads
-define('DEFAULT_CITY', $env['DEFAULT_CITY'] ?? 'London');
+define('DEFAULT_CITY', $env['DEFAULT_CITY'] ?? 'Bangalore');
 
 // 4. Temperature unit: 'metric' = Celsius (°C), 'imperial' = Fahrenheit (°F)
 define('WEATHER_UNITS', $env['WEATHER_UNITS'] ?? 'metric');

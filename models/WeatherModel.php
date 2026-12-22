@@ -45,6 +45,9 @@ class WeatherModel
         if ($cityName === '') {
             return ['success' => false, 'error' => 'City name is required.'];
         }
+        if (!preg_match('/^[\p{L}\p{M}\p{N} .\'-]{1,50}$/u', $cityName)) {
+            return ['success' => false, 'error' => 'Invalid city name. Use 1-50 letters, numbers, spaces, or . \' - only.'];
+        }
 
         $country = strtoupper(substr(trim((string) ($input['country'] ?? 'IN')), 0, 4)) ?: 'IN';
         $temp    = (int) ($input['temp'] ?? 25);
@@ -244,6 +247,11 @@ class WeatherModel
 
         $hourly = $this->buildHourlyTimeline($tempC, $base['condition'], $base['humidity'], $base['wind'], $timeInfo['hour24']);
         $daily  = $this->buildSevenDayPrediction($tempC, $base['condition'], $base['city']);
+        $hourlyTemps = array_column($hourly, 'temp_c');
+        if (!empty($hourlyTemps) && isset($daily[0])) {
+            $daily[0]['high_c'] = max($hourlyTemps);
+            $daily[0]['low_c']  = min($hourlyTemps);
+        }
         $alerts = $this->buildAlerts($tempC, $base['condition'], (int) $base['aqi'], (int) $base['uv'], (int) $base['wind']);
 
         return [
@@ -253,8 +261,9 @@ class WeatherModel
             'country'      => $base['country'],
             'lat'          => $base['lat'],
             'lon'          => $base['lon'],
-            'local_time'   => $timeInfo['formatted'],
-            'is_night'     => $timeInfo['is_night'],
+            'local_time'    => $timeInfo['formatted'],
+            'local_minutes' => $timeInfo['minutes'],
+            'is_night'      => $timeInfo['is_night'],
             'temp_c'       => $tempC,
             'feels_like_c' => $feelsLike,
             'humidity'     => $base['humidity'],
@@ -300,6 +309,7 @@ class WeatherModel
         return [
             'formatted' => $dt->format('D, h:i A'),
             'hour24'    => (int) $dt->format('G'),
+            'minutes'   => ((int) $dt->format('G') * 60) + (int) $dt->format('i'),
             'is_night'  => $isNight,
         ];
     }
@@ -347,10 +357,13 @@ class WeatherModel
             default        => 8,
         };
 
+        $startWave = sin((($startHour - 8) / 24) * 2 * M_PI);
+
         for ($i = 0; $i < 24; $i++) {
             $hour = ($startHour + $i) % 24;
             $wave = sin((($hour - 8) / 24) * 2 * M_PI);
-            $tempC = (int) round($baseTempC + ($wave * 4.5));
+            $delta = $wave - $startWave;
+            $tempC = (int) round($baseTempC + ($delta * 2.5));
 
             $rainWave = (int) round(sin(($i / 5) + 0.5) * 14);
             $rainChance = max(0, min(100, $baseRainChance + $rainWave));
@@ -367,8 +380,8 @@ class WeatherModel
                 'hour'        => $hour,
                 'temp_c'      => $tempC,
                 'rain_chance' => $rainChance,
-                'humidity'    => max(25, min(98, $humidity - (int) round($wave * 8))),
-                'wind_kmh'    => max(3, $wind + ($i % 5) - 2),
+                'humidity'    => max(25, min(98, $humidity - (int) round($delta * 8))),
+                'wind_kmh'    => max(3, $wind + (($i + 2) % 5) - 2),
                 'condition'   => $hourCondition,
             ];
         }

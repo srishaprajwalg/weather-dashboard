@@ -410,12 +410,17 @@
         aqiGaugeValEl.textContent = `${w.aqi} (${w.aqi_label})`;
     }
 
-    function updateSunArc(sunriseStr, sunsetStr) {
+    function updateSunArc(sunriseStr, sunsetStr, localMinutes) {
         sunriseEl.textContent = sunriseStr;
         sunsetEl.textContent = sunsetStr;
 
-        const now = new Date();
-        const nowMins = now.getHours() * 60 + now.getMinutes();
+        let nowMins;
+        if (typeof localMinutes === 'number' && !Number.isNaN(localMinutes)) {
+            nowMins = localMinutes;
+        } else {
+            const now = new Date();
+            nowMins = now.getHours() * 60 + now.getMinutes();
+        }
         const [srH, srM] = sunriseStr.split(':').map(Number);
         const [ssH, ssM] = sunsetStr.split(':').map(Number);
         const startMins = srH * 60 + srM;
@@ -485,7 +490,7 @@
         coordsBadgeEl.textContent = `${w.lat.toFixed(2)}°, ${w.lon.toFixed(2)}°`;
 
         updateGauges(w);
-        updateSunArc(w.sunrise, w.sunset);
+        updateSunArc(w.sunrise, w.sunset, w.local_minutes);
         renderAlerts(w.alerts);
         renderFavorites();
 
